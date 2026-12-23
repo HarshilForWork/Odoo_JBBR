@@ -1,5 +1,6 @@
 "use client";
 
+import { API } from "@/lib/api";
 import type React from "react";
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ interface Question {
   views: number;
   createdAt: string;
   updatedAt: string;
+  editedAt?: string;
 }
 
 export default function HomePage() {
@@ -70,7 +72,7 @@ export default function HomePage() {
         setLoading(true);
         const endpoint = showMyPosts ? "/my-questions" : "";
         const response = await axios.get(
-          `http://localhost:5001/api/questions${endpoint}`,
+          `${API}/api/questions${endpoint}`,
           {
             params: {
               page: 1,
@@ -122,7 +124,9 @@ export default function HomePage() {
   useEffect(() => {
     if (socket) {
       socket.on("new-question", (question: Question) => {
-        setQuestions((prev) => [question, ...prev]);
+        // Only the unfiltered newest list should grow live
+        if (showMyPosts || searchTerm || sortBy !== "newest" || currentPage !== 1) return;
+        setQuestions((prev) => [question, ...prev.filter((q) => q._id !== question._id)]);
         toast.success("New question posted!");
         refreshNotifications();
       });
@@ -133,23 +137,26 @@ export default function HomePage() {
         toast.success("New notification received!");
       });
 
-      if (user) {
-        socket.emit("join-user", user._id);
-      }
+      const join = () => {
+        if (user) socket.emit("join-user", localStorage.getItem("token"));
+      };
+      join();
+      socket.on("connect", join);
 
       return () => {
         socket.off("new-question");
         socket.off("new-notification");
+        socket.off("connect", join);
       };
     }
-  }, [socket, user]);
+  }, [socket, user, showMyPosts, searchTerm, sortBy, currentPage]);
 
   // Check login state and fetch user profile
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (token) {
       axios
-        .get("http://localhost:5001/api/auth/profile", {
+        .get(`${API}/api/auth/profile`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         .then((res) => setUser(res.data.user))
@@ -163,7 +170,7 @@ export default function HomePage() {
   useEffect(() => {
     if (user) {
       axios
-        .get("http://localhost:5001/api/notifications", {
+        .get(`${API}/api/notifications`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         })
         .then((res) => {
@@ -176,7 +183,7 @@ export default function HomePage() {
         });
 
       axios
-        .get("http://localhost:5001/api/announcements")
+        .get(`${API}/api/announcements`)
         .then((res) => {
           console.log("Fetched announcements:", res.data.announcements);
           setAnnouncements(res.data.announcements || []);
@@ -204,7 +211,7 @@ export default function HomePage() {
   const markNotificationAsRead = async (notificationId: string) => {
     try {
       await axios.patch(
-        `http://localhost:5001/api/notifications/${notificationId}/read`,
+        `${API}/api/notifications/${notificationId}/read`,
         {},
         {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -221,7 +228,7 @@ export default function HomePage() {
   const markAllAsRead = async () => {
     try {
       await axios.patch(
-        "http://localhost:5001/api/notifications/read-all",
+        `${API}/api/notifications/read-all`,
         {},
         {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -240,7 +247,7 @@ export default function HomePage() {
       setLoading(true);
       const endpoint = showMyPosts ? "/my-questions" : "";
       const response = await axios.get(
-        `http://localhost:5001/api/questions${endpoint}`,
+        `${API}/api/questions${endpoint}`,
         {
           params: {
             page: currentPage,
@@ -266,10 +273,10 @@ export default function HomePage() {
 
     try {
       const [notificationsRes, announcementsRes] = await Promise.all([
-        axios.get("http://localhost:5001/api/notifications", {
+        axios.get(`${API}/api/notifications`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         }),
-        axios.get("http://localhost:5001/api/announcements"),
+        axios.get(`${API}/api/announcements`),
       ]);
 
       setNotifications(notificationsRes.data || []);
@@ -426,7 +433,7 @@ export default function HomePage() {
 
                                   try {
                                     const response = await axios.get(
-                                      `http://localhost:5001/api/questions/${questionId}`
+                                      `${API}/api/questions/${questionId}`
                                     );
                                     if (response.data.question) {
                                       router.push(`/questions/${questionId}`);
@@ -886,11 +893,7 @@ export default function HomePage() {
                     <div className="text-gray-600 mb-2 line-clamp-2 text-sm">
                       <div
                         dangerouslySetInnerHTML={{
-                          __html:
-                            question.description &&
-                            question.description.length > 200
-                              ? question.description.substring(0, 200) + "..."
-                              : question.description || "",
+                          __html: question.description || "",
                         }}
                       />
                     </div>
@@ -912,8 +915,7 @@ export default function HomePage() {
                           ? formatTimeAgo(question.createdAt)
                           : "Unknown time"}
                       </span>
-                      {question.updatedAt &&
-                        question.updatedAt !== question.createdAt && (
+                      {question.editedAt && (
                           <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded">
                             edited
                           </span>

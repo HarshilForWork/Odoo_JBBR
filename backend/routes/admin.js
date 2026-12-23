@@ -6,6 +6,8 @@ const GlobalMessage = require("../models/GlobalMessage");
 const Notification = require("../models/Notification");
 const auth = require("../middleware/auth");
 const admin = require("../middleware/admin");
+const escapeRegex = require("../utils/escapeRegex");
+const { deleteQuestions, deleteAnswers } = require("../utils/cascade");
 const router = express.Router();
 
 // Apply auth and admin middleware to all routes
@@ -81,8 +83,8 @@ router.get("/users", async (req, res) => {
 
     if (search) {
       query.$or = [
-        { username: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
+        { username: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -174,7 +176,7 @@ router.put("/users/:id/role", async (req, res) => {
     const user = await User.findByIdAndUpdate(
       id,
       { role },
-      { new: true }
+      { returnDocument: "after" }
     ).select("-password");
 
     if (!user) {
@@ -206,7 +208,7 @@ router.put("/users/:id/ban", async (req, res) => {
     };
 
     const user = await User.findByIdAndUpdate(id, updateData, {
-      new: true,
+      returnDocument: "after",
     }).select("-password");
 
     if (!user) {
@@ -237,8 +239,8 @@ router.delete("/users/:id", async (req, res) => {
     }
 
     // Delete all questions and answers by this user
-    await Question.deleteMany({ author: id });
-    await Answer.deleteMany({ author: id });
+    await deleteQuestions({ author: id });
+    await deleteAnswers({ author: id });
 
     res.json({ message: "User deleted successfully" });
   } catch (error) {
@@ -256,8 +258,8 @@ router.get("/questions", async (req, res) => {
 
     if (search) {
       query.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -289,13 +291,12 @@ router.delete("/questions/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
-    const question = await Question.findByIdAndDelete(id);
+    const question = await Question.findById(id);
     if (!question) {
       return res.status(404).json({ message: "Question not found" });
     }
 
-    // Delete all answers for this question
-    await Answer.deleteMany({ question: id });
+    await deleteQuestions({ _id: question._id });
 
     res.json({ message: "Question deleted successfully" });
   } catch (error) {
@@ -312,7 +313,7 @@ router.get("/answers", async (req, res) => {
     let query = {};
 
     if (search) {
-      query.content = { $regex: search, $options: "i" };
+      query.content = { $regex: escapeRegex(search), $options: "i" };
     }
 
     if (author) {
@@ -344,11 +345,12 @@ router.delete("/answers/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
-    const answer = await Answer.findByIdAndDelete(id);
+    const answer = await Answer.findById(id);
     if (!answer) {
       return res.status(404).json({ message: "Answer not found" });
     }
 
+    await deleteAnswers({ _id: answer._id });
     res.json({ message: "Answer deleted successfully" });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
@@ -441,7 +443,7 @@ router.put("/global-messages/:id", async (req, res) => {
         isActive,
         expiresAt: expiresAt ? new Date(expiresAt) : null,
       },
-      { new: true }
+      { returnDocument: "after" }
     ).populate("author", "username");
 
     if (!globalMessage) {

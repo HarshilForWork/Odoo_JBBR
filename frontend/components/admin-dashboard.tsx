@@ -1,5 +1,6 @@
 "use client";
 
+import { API } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -148,35 +149,35 @@ export default function AdminDashboard() {
 
       // Fetch stats
       const statsRes = await axios.get(
-        "http://localhost:5001/api/admin/stats",
+        `${API}/api/admin/stats`,
         { headers }
       );
       setStats(statsRes.data);
 
       // Fetch users
       const usersRes = await axios.get(
-        "http://localhost:5001/api/admin/users",
+        `${API}/api/admin/users`,
         { headers }
       );
       setUsers(usersRes.data.users);
 
       // Fetch questions
       const questionsRes = await axios.get(
-        "http://localhost:5001/api/admin/questions",
+        `${API}/api/admin/questions`,
         { headers }
       );
       setQuestions(questionsRes.data.questions);
 
       // Fetch answers
       const answersRes = await axios.get(
-        "http://localhost:5001/api/admin/answers",
+        `${API}/api/admin/answers`,
         { headers }
       );
       setAnswers(answersRes.data.answers);
 
       // Fetch global messages
       const messagesRes = await axios.get(
-        "http://localhost:5001/api/admin/global-messages",
+        `${API}/api/admin/global-messages`,
         { headers }
       );
       setGlobalMessages(messagesRes.data.messages);
@@ -191,7 +192,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.put(
-        `http://localhost:5001/api/admin/users/${userId}/role`,
+        `${API}/api/admin/users/${userId}/role`,
         { role: newRole },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -215,7 +216,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.put(
-        `http://localhost:5001/api/admin/users/${userToBan._id}/ban`,
+        `${API}/api/admin/users/${userToBan._id}/ban`,
         { isBanned: true, banReason },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -233,7 +234,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.put(
-        `http://localhost:5001/api/admin/users/${userId}/ban`,
+        `${API}/api/admin/users/${userId}/ban`,
         { isBanned: false, banReason: "" },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -255,7 +256,7 @@ export default function AdminDashboard() {
 
     try {
       const token = localStorage.getItem("token");
-      await axios.delete(`http://localhost:5001/api/admin/users/${userId}`, {
+      await axios.delete(`${API}/api/admin/users/${userId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       toast.success("User deleted successfully");
@@ -277,7 +278,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.delete(
-        `http://localhost:5001/api/admin/questions/${questionId}`,
+        `${API}/api/admin/questions/${questionId}`,
         {
           headers: { Authorization: `Bearer ${token}` },
         }
@@ -303,7 +304,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.delete(
-        `http://localhost:5001/api/admin/answers/${answerId}`,
+        `${API}/api/admin/answers/${answerId}`,
         {
           headers: { Authorization: `Bearer ${token}` },
         }
@@ -319,7 +320,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       const response = await axios.get(
-        `http://localhost:5001/api/admin/users/${user._id}`,
+        `${API}/api/admin/users/${user._id}`,
         {
           headers: { Authorization: `Bearer ${token}` },
         }
@@ -348,7 +349,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.post(
-        "http://localhost:5001/api/admin/global-messages",
+        `${API}/api/admin/global-messages`,
         {
           title: globalMessageTitle.trim(),
           message: globalMessageContent,
@@ -379,7 +380,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       await axios.delete(
-        `http://localhost:5001/api/admin/global-messages/${messageId}`,
+        `${API}/api/admin/global-messages/${messageId}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       toast.success("Global message deleted successfully");
@@ -399,7 +400,7 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem("token");
       const response = await axios.delete(
-        "http://localhost:5001/api/notifications/cleanup",
+        `${API}/api/notifications/cleanup`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       toast.success(response.data.message || "Notifications cleaned up successfully");
@@ -817,7 +818,7 @@ export default function AdminDashboard() {
                               {message.title || "Untitled Message"}
                             </div>
                             <div className="text-sm text-gray-500 line-clamp-2">
-                              {message.message || "No content"}
+                              {message.message?.replace(/<[^>]+>/g, "") || "No content"}
                             </div>
                             <div className="text-xs text-gray-400 mt-1">
                               {message.createdAt ? 
@@ -969,7 +970,7 @@ export default function AdminDashboard() {
                                 {answer.question?.title || "Question not found"}
                               </p>
                               <p className="text-xs text-gray-500 line-clamp-2">
-                                {answer.content || "No content"}
+                                {answer.content?.replace(/<[^>]+>/g, "") || "No content"}
                               </p>
                               <p className="text-xs text-gray-500">
                                 {answer.createdAt ? 

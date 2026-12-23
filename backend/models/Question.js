@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const sanitize = require("../utils/sanitize");
 
 const questionSchema = new mongoose.Schema(
   {
@@ -11,6 +12,8 @@ const questionSchema = new mongoose.Schema(
     description: {
       type: String,
       required: true,
+      set: sanitize,
+      get: sanitize,
     },
     tags: [
       {
@@ -56,23 +59,15 @@ const questionSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
-    updatedAt: {
+    editedAt: {
       type: Date,
-      default: Date.now,
     },
   },
   {
     timestamps: true,
+    toJSON: { getters: true },
   }
 );
-
-// Update the updatedAt field when the document is modified
-questionSchema.pre("save", function (next) {
-  if (this.isModified()) {
-    this.updatedAt = new Date();
-  }
-  next();
-});
 
 questionSchema.index({ title: "text", description: "text", tags: "text" });
 

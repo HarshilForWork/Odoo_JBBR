@@ -1,5 +1,6 @@
 "use client";
 
+import { API } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ export default function AskPage() {
     const token = localStorage.getItem("token");
     if (token) {
       axios
-        .get("http://localhost:5001/api/auth/profile", {
+        .get(`${API}/api/auth/profile`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         .then((res) => setUser(res.data.user))
@@ -106,7 +107,7 @@ export default function AskPage() {
       });
 
       const response = await axios.post(
-        "http://localhost:5001/api/questions",
+        `${API}/api/questions`,
         formData,
         {
           headers: {

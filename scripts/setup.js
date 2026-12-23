@@ -56,27 +56,13 @@ console.log("\n🔧 Setting up environment files...");
 
 // Backend .env
 const backendEnvPath = path.join(process.cwd(), "backend", ".env");
-const backendEnvExamplePath = path.join(
-  process.cwd(),
-  "backend",
-  "env.example"
-);
-
-if (fs.existsSync(backendEnvExamplePath)) {
-  copyFileIfNotExists(backendEnvExamplePath, backendEnvPath);
+if (fs.existsSync(backendEnvPath)) {
+  console.log("ℹ️  backend/.env already exists");
 } else {
-  console.log("⚠️  Backend env.example not found, creating basic .env file...");
-  const envContent = `MONGODB_URI=mongodb://localhost:27017/stackit
-JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
-PORT=5001
-NODE_ENV=development`;
-
-  try {
-    fs.writeFileSync(backendEnvPath, envContent);
-    console.log("✅ Created backend/.env");
-  } catch (error) {
-    console.error("❌ Failed to create backend/.env:", error.message);
-  }
+  const example = fs.readFileSync(backendEnvPath + ".example", "utf8");
+  const secret = require("crypto").randomBytes(32).toString("hex");
+  fs.writeFileSync(backendEnvPath, example.replace("JWT_SECRET=", `JWT_SECRET=${secret}`));
+  console.log("✅ Created backend/.env");
 }
 
 console.log("\n✅ Setup completed successfully!");

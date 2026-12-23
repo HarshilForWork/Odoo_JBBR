@@ -1,5 +1,6 @@
 "use client";
 
+import { API } from "@/lib/api";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AdminDashboard from "@/components/admin-dashboard";
@@ -31,7 +32,7 @@ export default function AdminPage() {
       }
 
       const response = await axios.get(
-        "http://localhost:5001/api/auth/profile",
+        `${API}/api/auth/profile`,
         {
           headers: { Authorization: `Bearer ${token}` },
         }

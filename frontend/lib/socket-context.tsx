@@ -1,5 +1,6 @@
 "use client";
 
+import { API } from "@/lib/api";
 import type React from "react";
 
 import { createContext, useContext, useEffect, useState } from "react";
@@ -28,7 +29,7 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    const socketInstance = io("http://localhost:5001");
+    const socketInstance = io(API);
 
     socketInstance.on("connect", () => {
       setIsConnected(true);

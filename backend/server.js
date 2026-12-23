@@ -3,98 +3,78 @@ const http = require("http");
 const socketIo = require("socket.io");
 const cors = require("cors");
 const mongoose = require("mongoose");
-const multer = require("multer");
+const { userFromToken } = require("./middleware/auth");
+const setupAdmin = require("./utils/admin");
+const Image = require("./models/Image");
 const path = require("path");
 require("dotenv").config();
+
+if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is required");
+const origins = (process.env.CLIENT_URL || "http://localhost:3000,http://localhost:3001")
+  .split(",")
+  .map((o) => o.trim().replace(/\/$/, ""));
 
 const app = express();
 const server = http.createServer(app);
 const io = socketIo(server, {
   cors: {
-    origin: ["http://localhost:3000", "http://localhost:3001"],
+    origin: origins,
     methods: ["GET", "POST"],
-  },
-});
-
-// Configure multer for file uploads
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, "uploads/");
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(
-      null,
-      file.fieldname + "-" + uniqueSuffix + path.extname(file.originalname)
-    );
-  },
-});
-
-const upload = multer({
-  storage: storage,
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit
-  },
-  fileFilter: function (req, file, cb) {
-    // Accept images only
-    if (file.mimetype.startsWith("image/")) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only image files are allowed!"), false);
-    }
   },
 });
 
 // Middleware
 app.use(
   cors({
-    origin: ["http://localhost:3000", "http://localhost:3001"],
+    origin: origins,
     credentials: true,
   })
 );
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
-// Serve uploaded files
+// Uploaded images
+app.get("/uploads/:id", async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return next();
+  const image = await Image.findById(req.params.id).catch(() => null);
+  if (!image) return res.sendStatus(404);
+  res.set({
+    "Content-Type": image.type,
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Cache-Control": "public, max-age=31536000, immutable",
+  });
+  res.send(image.data);
+});
+// Files uploaded before images moved into the database
 app.use("/uploads", express.static("uploads"));
 
-// MongoDB Connection
-mongoose.connect(
-  process.env.MONGODB_URI || "mongodb://localhost:27017/stackit",
-  {
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
-  }
+app.get("/health", (req, res) =>
+  res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({ db: mongoose.connection.readyState === 1 })
 );
+
+// MongoDB Connection
+mongoose.connect(process.env.MONGODB_URI || "mongodb://localhost:27017/stackit");
 
 const db = mongoose.connection;
 db.on("error", console.error.bind(console, "connection error:"));
 db.once("open", () => {
   console.log("Connected to MongoDB");
+  setupAdmin().catch((error) => console.error("Admin setup failed:", error.message));
 });
 
 // Socket.IO Connection
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
-  socket.on("join-room", (roomId) => {
-    socket.join(roomId);
+  socket.on("join-room", (questionId) => {
+    socket.join(`question-${questionId}`);
   });
 
-  socket.on("join-user", (userId) => {
-    socket.join(`user-${userId}`);
-  });
-
-  socket.on("question-created", (question) => {
-    io.emit("new-question", question);
-  });
-
-  socket.on("answer-created", (answer) => {
-    io.to(answer.questionId).emit("new-answer", answer);
-  });
-
-  socket.on("vote-updated", (voteData) => {
-    io.emit("vote-update", voteData);
+  // The user room is chosen from the token, never from a client-supplied id
+  socket.on("join-user", async (token) => {
+    const user = await userFromToken(token).catch(() => null);
+    if (user && !user.isBanned) socket.join(`user-${user._id}`);
   });
 
   socket.on("disconnect", () => {
@@ -112,10 +92,6 @@ app.use("/api/answers", require("./routes/answers"));
 app.use("/api/notifications", require("./routes/notifications"));
 app.use("/api/admin", require("./routes/admin"));
 app.use("/api/announcements", require("./routes/announcements"));
-app.use("/api/global-messages", require("./routes/admin"));
-
-// Make upload available to routes
-app.locals.upload = upload;
 
 const PORT = process.env.PORT || 5001;
 server.listen(PORT, () => {

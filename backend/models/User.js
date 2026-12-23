@@ -46,6 +46,10 @@ const userSchema = new mongoose.Schema(
     bannedAt: {
       type: Date,
     },
+    // Tokens issued before this are rejected
+    passwordChangedAt: {
+      type: Date,
+    },
     lastLogin: {
       type: Date,
       default: Date.now,
@@ -64,10 +68,9 @@ const userSchema = new mongoose.Schema(
   },
 )
 
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next()
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) return
   this.password = await bcrypt.hash(this.password, 12)
-  next()
 })
 
 userSchema.methods.comparePassword = async function (password) {

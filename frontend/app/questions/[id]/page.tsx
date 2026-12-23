@@ -1,5 +1,6 @@
 "use client";
 
+import { API, imageUrl } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ interface Answer {
   isAccepted: boolean;
   createdAt: string;
   updatedAt: string;
+  editedAt?: string;
   question?: string;
   images?: string[];
 }
@@ -69,6 +71,7 @@ interface Question {
   views: number;
   createdAt: string;
   updatedAt: string;
+  editedAt?: string;
 }
 
 export default function QuestionPage() {
@@ -115,25 +118,36 @@ export default function QuestionPage() {
             prev
               ? {
                   ...prev,
-                  answers: [...prev.answers, answerWithAuthor],
+                  answers: [...prev.answers.filter((a) => a._id !== answerWithAuthor._id), answerWithAuthor],
                 }
               : null
           );
-          toast.success("New answer posted!");
+          if (answer.author?._id !== user?._id) toast.success("New answer posted!");
         }
       });
       return () => {
         socket.off("new-answer");
       };
     }
-  }, [socket, question]);
+  }, [socket, question, user]);
+
+  // Subscribe to this question's live answers, again after a reconnect
+  useEffect(() => {
+    if (!socket) return;
+    const join = () => socket.emit("join-room", params.id);
+    join();
+    socket.on("connect", join);
+    return () => {
+      socket.off("connect", join);
+    };
+  }, [socket, params.id]);
 
   // Check login state and fetch user profile
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (token) {
       axios
-        .get("http://localhost:5001/api/auth/profile", {
+        .get(`${API}/api/auth/profile`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         .then((res) => setUser(res.data.user))
@@ -190,7 +204,7 @@ export default function QuestionPage() {
     try {
       setLoading(true);
       const response = await axios.get(
-        `http://localhost:5001/api/questions/${params.id}`
+        `${API}/api/questions/${params.id}`
       );
       const questionData = response.data.question;
 
@@ -239,7 +253,7 @@ export default function QuestionPage() {
       });
 
       const response = await axios.post(
-        "http://localhost:5001/api/answers",
+        `${API}/api/answers`,
         formData,
         {
           headers: {
@@ -263,7 +277,7 @@ export default function QuestionPage() {
         };
         setQuestion({
           ...question,
-          answers: [...question.answers, answerWithAuthor],
+          answers: [...question.answers.filter((a) => a._id !== answerWithAuthor._id), answerWithAuthor],
         });
       }
     } catch (error) {
@@ -286,8 +300,8 @@ export default function QuestionPage() {
       const token = localStorage.getItem("token");
       const endpoint =
         itemType === "question"
-          ? `http://localhost:5001/api/questions/${itemId}/vote`
-          : `http://localhost:5001/api/answers/${itemId}/vote`;
+          ? `${API}/api/questions/${itemId}/vote`
+          : `${API}/api/answers/${itemId}/vote`;
       const response = await axios.post(
         endpoint,
         { voteType: type },
@@ -318,7 +332,7 @@ export default function QuestionPage() {
     try {
       const token = localStorage.getItem("token");
       const response = await axios.put(
-        `http://localhost:5001/api/questions/${question._id}`,
+        `${API}/api/questions/${question._id}`,
         {
           title: editTitle,
           description: editDescription,
@@ -342,7 +356,7 @@ export default function QuestionPage() {
     try {
       const token = localStorage.getItem("token");
       await axios.delete(
-        `http://localhost:5001/api/questions/${question._id}`,
+        `${API}/api/questions/${question._id}`,
         {
           headers: { Authorization: `Bearer ${token}` },
         }
@@ -363,7 +377,7 @@ export default function QuestionPage() {
     try {
       const token = localStorage.getItem("token");
       const response = await axios.put(
-        `http://localhost:5001/api/answers/${answerId}`,
+        `${API}/api/answers/${answerId}`,
         {
           content: editAnswerContent,
         },
@@ -404,7 +418,7 @@ export default function QuestionPage() {
     if (!confirm("Are you sure you want to delete this answer?")) return;
     try {
       const token = localStorage.getItem("token");
-      await axios.delete(`http://localhost:5001/api/answers/${answerId}`, {
+      await axios.delete(`${API}/api/answers/${answerId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       toast.success("Answer deleted successfully!");
@@ -418,7 +432,7 @@ export default function QuestionPage() {
     try {
       const token = localStorage.getItem("token");
       const response = await axios.post(
-        `http://localhost:5001/api/answers/${answerId}/accept`,
+        `${API}/api/answers/${answerId}/accept`,
         {},
         {
           headers: { Authorization: `Bearer ${token}` },
@@ -435,7 +449,7 @@ export default function QuestionPage() {
     try {
       const token = localStorage.getItem("token");
       const response = await axios.post(
-        `http://localhost:5001/api/answers/${answerId}/unaccept`,
+        `${API}/api/answers/${answerId}/unaccept`,
         {},
         {
           headers: { Authorization: `Bearer ${token}` },
@@ -681,7 +695,7 @@ export default function QuestionPage() {
                         {question.images.map((image, index) => (
                           <img
                             key={index}
-                            src={image}
+                            src={imageUrl(image)}
                             alt={`Question image ${index + 1}`}
                             className="max-w-xs max-h-64 object-cover rounded-md border border-gray-200"
                           />
@@ -711,8 +725,7 @@ export default function QuestionPage() {
                 <div className="flex items-center space-x-2">
                   <span>asked by {question.author?.username || "Unknown"}</span>
                   <span>{formatTimeAgo(question.createdAt)}</span>
-                  {question.updatedAt &&
-                    question.updatedAt !== question.createdAt && (
+                  {question.editedAt && (
                       <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded">
                         edited
                       </span>
@@ -848,7 +861,7 @@ export default function QuestionPage() {
                               {answer.images.map((image, index) => (
                                 <img
                                   key={index}
-                                  src={image}
+                                  src={imageUrl(image)}
                                   alt={`Answer image ${index + 1}`}
                                   className="max-w-xs max-h-64 object-cover rounded-md border border-gray-200"
                                 />
@@ -863,8 +876,7 @@ export default function QuestionPage() {
                               answered by {answer.author?.username || "Unknown"}
                             </span>
                             <span>{formatTimeAgo(answer.createdAt)}</span>
-                            {answer.updatedAt &&
-                              answer.updatedAt !== answer.createdAt && (
+                            {answer.editedAt && (
                                 <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded">
                                   edited
                                 </span>

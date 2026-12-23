@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const sanitize = require("../utils/sanitize");
 
 const globalMessageSchema = new mongoose.Schema(
   {
@@ -10,6 +11,8 @@ const globalMessageSchema = new mongoose.Schema(
     message: {
       type: String,
       required: true,
+      set: sanitize,
+      get: sanitize,
     },
     author: {
       type: mongoose.Schema.Types.ObjectId,
@@ -36,6 +39,7 @@ const globalMessageSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: { getters: true },
   }
 );
 

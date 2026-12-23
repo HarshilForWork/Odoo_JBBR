@@ -2,6 +2,10 @@ const express = require("express");
 const Question = require("../models/Question");
 const auth = require("../middleware/auth");
 const { createVoteNotification } = require("../utils/notifications");
+const Answer = require("../models/Answer");
+const escapeRegex = require("../utils/escapeRegex");
+const { upload, saveImages } = require("../utils/upload");
+const { deleteQuestions } = require("../utils/cascade");
 const router = express.Router();
 
 // Get all questions with pagination and filtering
@@ -12,11 +16,12 @@ router.get("/", async (req, res) => {
 
     let query = {};
     if (search) {
+      const pattern = escapeRegex(search);
       query = {
         $or: [
-          { title: { $regex: search, $options: "i" } },
-          { description: { $regex: search, $options: "i" } },
-          { tags: { $in: [new RegExp(search, "i")] } },
+          { title: { $regex: pattern, $options: "i" } },
+          { description: { $regex: pattern, $options: "i" } },
+          { tags: { $in: [new RegExp(pattern, "i")] } },
         ],
       };
     }
@@ -33,10 +38,8 @@ router.get("/", async (req, res) => {
         sortOption = { votes: -1 };
         break;
       case "unanswered":
-        // Questions with no accepted answers
-        // First, get all questions and then filter in memory for now
-        // This is simpler than complex MongoDB queries
-        query = {}; // Get all questions, we'll filter after
+        // Filter in the query so pagination and totals stay correct
+        query._id = { $nin: await Answer.distinct("question", { isAccepted: true }) };
         sortOption = { createdAt: -1 };
         break;
       default:
@@ -53,23 +56,11 @@ router.get("/", async (req, res) => {
       .skip(skip)
       .limit(parseInt(limit));
 
-    // Filter for unanswered questions if needed
-    let filteredQuestions = questions;
-    if (sort === "unanswered") {
-      filteredQuestions = questions.filter((question) => {
-        // Question is unanswered if it has no answers OR no accepted answers
-        return (
-          question.answers.length === 0 ||
-          !question.answers.some((answer) => answer.isAccepted)
-        );
-      });
-    }
-
     const total = await Question.countDocuments(query);
     const totalPages = Math.ceil(total / limit);
 
     res.json({
-      questions: filteredQuestions,
+      questions,
       totalPages,
       currentPage: parseInt(page),
       total,
@@ -138,9 +129,9 @@ router.get("/:id", async (req, res) => {
       return res.status(404).json({ message: "Question not found" });
     }
 
-    // Increment views
+    // Increment views without touching updatedAt
+    await Question.updateOne({ _id: question._id }, { $inc: { views: 1 } }, { timestamps: false });
     question.views += 1;
-    await question.save();
 
     res.json({ question });
   } catch (error) {
@@ -149,44 +140,23 @@ router.get("/:id", async (req, res) => {
 });
 
 // Create question
-router.post("/", auth, async (req, res) => {
+router.post("/", auth, upload, async (req, res) => {
   try {
-    const upload = req.app.locals.upload;
+    const { title, description, tags } = req.body;
 
-    // Handle file upload
-    upload.array("images", 5)(req, res, async (err) => {
-      if (err) {
-        return res.status(400).json({ message: err.message });
-      }
-
-      try {
-        const { title, description, tags } = req.body;
-        const authorId = req.user._id;
-
-        // Process uploaded images
-        const imageUrls = [];
-        if (req.files && req.files.length > 0) {
-          req.files.forEach((file) => {
-            imageUrls.push(`http://localhost:5001/uploads/${file.filename}`);
-          });
-        }
-
-        const question = new Question({
-          title,
-          description,
-          tags: tags ? JSON.parse(tags) : [],
-          images: imageUrls,
-          author: authorId,
-        });
-
-        await question.save();
-        await question.populate("author", "username avatar");
-
-        res.status(201).json({ question });
-      } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
-      }
+    const question = new Question({
+      title,
+      description,
+      tags: Array.isArray(tags) ? tags : tags ? JSON.parse(tags) : [],
+      images: await saveImages(req.files),
+      author: req.user._id,
     });
+
+    await question.save();
+    await question.populate("author", "username avatar");
+    req.app.locals.io.emit("new-question", question);
+
+    res.status(201).json({ question });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
@@ -212,6 +182,7 @@ router.put("/:id", auth, async (req, res) => {
     question.title = title || question.title;
     question.description = description || question.description;
     question.tags = tags || question.tags;
+    question.editedAt = new Date();
 
     await question.save();
     await question.populate("author", "username avatar");
@@ -238,7 +209,7 @@ router.delete("/:id", auth, async (req, res) => {
         .json({ message: "Not authorized to delete this question" });
     }
 
-    await Question.findByIdAndDelete(req.params.id);
+    await deleteQuestions({ _id: question._id });
 
     res.json({ message: "Question deleted successfully" });
   } catch (error) {

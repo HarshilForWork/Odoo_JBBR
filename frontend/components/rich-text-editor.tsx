@@ -20,7 +20,6 @@ const toolbarOptions = [
   [{ list: "ordered" }, { list: "bullet" }],
   ["link"],
   [{ align: [] }],
-  ["emoji"],
   ["clean"],
 ];
 
@@ -33,8 +32,6 @@ const formats = [
   "bullet",
   "link",
   "align",
-  "emoji",
-  "clean",
 ];
 
 export function RichTextEditor({

@@ -1,10 +1,13 @@
 const mongoose = require("mongoose");
+const sanitize = require("../utils/sanitize");
 
 const answerSchema = new mongoose.Schema(
   {
     content: {
       type: String,
       required: true,
+      set: sanitize,
+      get: sanitize,
     },
     images: [
       {
@@ -42,22 +45,14 @@ const answerSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
-    updatedAt: {
+    editedAt: {
       type: Date,
-      default: Date.now,
     },
   },
   {
     timestamps: true,
+    toJSON: { getters: true },
   }
 );
-
-// Update the updatedAt field when the document is modified
-answerSchema.pre("save", function (next) {
-  if (this.isModified()) {
-    this.updatedAt = new Date();
-  }
-  next();
-});
 
 module.exports = mongoose.model("Answer", answerSchema);

@@ -7,6 +7,8 @@ const {
   createVoteNotification,
   createAcceptNotification,
 } = require("../utils/notifications");
+const { upload, saveImages } = require("../utils/upload");
+const { deleteAnswers } = require("../utils/cascade");
 const router = express.Router();
 
 // Get answers for a question
@@ -23,60 +25,32 @@ router.get("/question/:questionId", async (req, res) => {
 });
 
 // Create answer
-router.post("/", auth, async (req, res) => {
+router.post("/", auth, upload, async (req, res) => {
   try {
-    const upload = req.app.locals.upload;
+    const { content, questionId } = req.body;
+    const authorId = req.user._id;
 
-    // Handle file upload
-    upload.array("images", 5)(req, res, async (err) => {
-      if (err) {
-        return res.status(400).json({ message: err.message });
-      }
+    const question = await Question.findById(questionId);
+    if (!question) {
+      return res.status(404).json({ message: "Question not found" });
+    }
 
-      try {
-        const { content, questionId } = req.body;
-        const authorId = req.user._id;
-
-        // Process uploaded images
-        const imageUrls = [];
-        if (req.files && req.files.length > 0) {
-          req.files.forEach((file) => {
-            imageUrls.push(`http://localhost:5001/uploads/${file.filename}`);
-          });
-        }
-
-        const answer = new Answer({
-          content,
-          images: imageUrls,
-          question: questionId,
-          author: authorId,
-        });
-
-        await answer.save();
-        await answer.populate("author", "username avatar");
-
-        // Add answer to question
-        const question = await Question.findByIdAndUpdate(questionId, {
-          $push: { answers: answer._id },
-        });
-
-        // Create notification for question author
-        if (question) {
-          const io = req.app.locals.io;
-          await createAnswerNotification(
-            question.author,
-            authorId,
-            questionId,
-            question.title,
-            io
-          );
-        }
-
-        res.status(201).json({ answer });
-      } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
-      }
+    const answer = new Answer({
+      content,
+      images: await saveImages(req.files),
+      question: question._id,
+      author: authorId,
     });
+
+    await answer.save();
+    await answer.populate("author", "username avatar");
+    await Question.updateOne({ _id: question._id }, { $push: { answers: answer._id } }, { timestamps: false });
+
+    const io = req.app.locals.io;
+    io.to(`question-${question._id}`).emit("new-answer", answer);
+    await createAnswerNotification(question.author, authorId, question._id, question.title, io);
+
+    res.status(201).json({ answer });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
@@ -100,6 +74,7 @@ router.put("/:id", auth, async (req, res) => {
     }
 
     answer.content = content;
+    answer.editedAt = new Date();
     await answer.save();
     await answer.populate("author", "username avatar");
 
@@ -125,12 +100,7 @@ router.delete("/:id", auth, async (req, res) => {
         .json({ message: "Not authorized to delete this answer" });
     }
 
-    // Remove answer from question
-    await Question.findByIdAndUpdate(answer.question, {
-      $pull: { answers: answer._id },
-    });
-
-    await Answer.findByIdAndDelete(req.params.id);
+    await deleteAnswers({ _id: answer._id });
 
     res.json({ message: "Answer deleted successfully" });
   } catch (error) {
@@ -233,6 +203,8 @@ router.post("/:id/accept", auth, async (req, res) => {
       return res.status(403).json({ message: "Not authorized" });
     }
 
+    // Only one accepted answer per question
+    await Answer.updateMany({ question: question._id, _id: { $ne: answer._id } }, { isAccepted: false }, { timestamps: false });
     answer.isAccepted = true;
     await answer.save();
     await answer.populate("author", "username avatar");

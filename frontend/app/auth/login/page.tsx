@@ -1,5 +1,6 @@
 "use client";
 
+import { API } from "@/lib/api";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -20,20 +21,11 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      // Try login with email first, then username if email fails
-      let res;
-      try {
-        res = await axios.post("http://localhost:5001/api/auth/login", {
-          email: identifier,
-          password,
-        });
-      } catch (err: any) {
-        // If email login fails, try username
-        res = await axios.post("http://localhost:5001/api/auth/login", {
-          username: identifier,
-          password,
-        });
-      }
+      const field = identifier.includes("@") ? "email" : "username";
+      const res = await axios.post(`${API}/api/auth/login`, {
+        [field]: identifier,
+        password,
+      });
       localStorage.setItem("token", res.data.token);
       toast.success("Logged in successfully!");
       router.push("/");

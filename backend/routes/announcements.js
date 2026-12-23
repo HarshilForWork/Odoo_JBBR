@@ -51,7 +51,7 @@ router.put("/:id", auth, admin, async (req, res) => {
     const announcement = await Announcement.findByIdAndUpdate(
       id,
       { title, message, isActive },
-      { new: true }
+      { returnDocument: "after" }
     ).populate("author", "username");
 
     if (!announcement) {

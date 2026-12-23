@@ -107,7 +107,7 @@ A modern, feature-rich Q&A forum built with Next.js, Express.js, MongoDB, and So
 
 Before running this project, ensure you have:
 
-- **Node.js** (v18 or higher)
+- **Node.js** (v20.19 or higher)
 - **npm** or **yarn**
 - **MongoDB** (local installation or MongoDB Atlas)
 
@@ -139,12 +139,11 @@ npm install
 
 Create a `.env` file in the backend directory:
 
-```env
-MONGODB_URI=mongodb://localhost:27017/stackit
-JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
-PORT=5001
-NODE_ENV=development
+```bash
+cp backend/.env.example backend/.env   # then set JWT_SECRET
 ```
+
+To get an admin account, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in that file.
 
 ### 4. Run the development servers
 
@@ -214,8 +213,7 @@ The frontend will run on `http://localhost:3000`
 - `GET /api/admin/stats` - Get platform statistics
 - `GET /api/admin/users` - Get all users
 - `PUT /api/admin/users/:id/role` - Update user role
-- `POST /api/admin/users/:id/ban` - Ban user
-- `DELETE /api/admin/users/:id/ban` - Unban user
+- `PUT /api/admin/users/:id/ban` - Ban or unban user
 - `GET /api/admin/questions` - Get all questions (admin view)
 - `DELETE /api/admin/questions/:id` - Delete question (admin)
 - `GET /api/admin/answers` - Get all answers (admin view)
@@ -358,26 +356,11 @@ Odoo_JBBR/
 
 ## 🚀 Deployment
 
-### Environment Variables
+1. **Database:** a MongoDB Atlas cluster. Uploaded images are stored in it too.
+2. **Backend (Render):** New → Blueprint → this repo (uses `render.yaml`). Set `MONGODB_URI`, `CLIENT_URL` (the frontend URL), `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+3. **Frontend (Vercel):** import the repo, set the root directory to `frontend`, and set `NEXT_PUBLIC_API_URL` to the Render URL. Redeploy after changing it, as it is baked in at build time.
 
-```env
-MONGODB_URI=your-mongodb-connection-string
-JWT_SECRET=your-secret-key
-PORT=5001
-NODE_ENV=production
-```
-
-### Build Commands
-
-```bash
-# Build frontend
-cd frontend
-npm run build
-
-# Start production server
-cd backend
-npm start
-```
+With the servers running locally, `cd backend && npm run smoke` runs an end-to-end API check. It writes test data, so use a throwaway database.
 
 ## 🤝 Contributing
 

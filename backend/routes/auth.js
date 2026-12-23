@@ -1,12 +1,15 @@
 const express = require("express")
 const jwt = require("jsonwebtoken")
 const User = require("../models/User")
+const auth = require("../middleware/auth")
 const router = express.Router()
 
 // Register
 router.post("/register", async (req, res) => {
   try {
-    const { username, email, password } = req.body
+    const username = String(req.body.username || "").trim()
+    const email = String(req.body.email || "").trim().toLowerCase()
+    const password = String(req.body.password || "")
 
     // Check if user already exists
     const existingUser = await User.findOne({ $or: [{ email }, { username }] })
@@ -24,7 +27,7 @@ router.post("/register", async (req, res) => {
     await user.save()
 
     // Generate JWT token
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || "your-secret-key", {
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
       expiresIn: "7d",
     })
 
@@ -39,6 +42,9 @@ router.post("/register", async (req, res) => {
       },
     })
   } catch (error) {
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message })
+    }
     res.status(500).json({ message: "Server error", error: error.message })
   }
 })
@@ -46,29 +52,13 @@ router.post("/register", async (req, res) => {
 // Login
 router.post("/login", async (req, res) => {
   try {
-    const { email, username, password } = req.body
-
-    // Check for hardcoded admin credentials
-    const isAdmin = (email === "admin@stackit.com" || username === "admin") && password === "admin123"
+    // String() stops query-operator objects such as { "$ne": null }
+    const email = String(req.body.email || "").toLowerCase()
+    const username = String(req.body.username || "")
+    const password = String(req.body.password || "")
 
     // Find user by email or username
-    let user = null
-    if (email) {
-      user = await User.findOne({ email })
-    } else if (username) {
-      user = await User.findOne({ username })
-    }
-
-    // If admin credentials match but user doesn't exist, create admin user
-    if (isAdmin && !user) {
-      user = new User({
-        username: "admin",
-        email: "admin@stackit.com",
-        password: "admin123",
-        role: "admin"
-      })
-      await user.save()
-    }
+    const user = email ? await User.findOne({ email }) : await User.findOne({ username })
 
     if (!user) {
       return res.status(400).json({ message: "Invalid credentials" })
@@ -80,14 +70,12 @@ router.post("/login", async (req, res) => {
       return res.status(400).json({ message: "Invalid credentials" })
     }
 
-    // If admin credentials match, ensure admin role
-    if (isAdmin) {
-      user.role = "admin"
-      await user.save()
+    if (user.isBanned) {
+      return res.status(403).json({ message: "Your account is banned" })
     }
 
     // Generate JWT token
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || "your-secret-key", {
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
       expiresIn: "7d",
     })
 
@@ -107,24 +95,6 @@ router.post("/login", async (req, res) => {
 })
 
 // Get user profile
-router.get("/profile", async (req, res) => {
-  try {
-    const token = req.headers.authorization?.split(" ")[1]
-    if (!token) {
-      return res.status(401).json({ message: "No token provided" })
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || "your-secret-key")
-    const user = await User.findById(decoded.userId).select("-password")
-    
-    if (!user) {
-      return res.status(404).json({ message: "User not found" })
-    }
-
-    res.json({ user })
-  } catch (error) {
-    res.status(401).json({ message: "Invalid token" })
-  }
-})
+router.get("/profile", auth, (req, res) => res.json({ user: req.user }))
 
 module.exports = router 
