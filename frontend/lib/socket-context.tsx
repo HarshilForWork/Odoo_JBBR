@@ -29,7 +29,7 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    const socketInstance = io(API);
+    const socketInstance = io(API || window.location.origin, { transports: ["websocket"] });
 
     socketInstance.on("connect", () => {
       setIsConnected(true);

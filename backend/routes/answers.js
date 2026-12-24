@@ -37,11 +37,12 @@ router.post("/", auth, upload, async (req, res) => {
 
     const answer = new Answer({
       content,
-      images: await saveImages(req.files),
       question: question._id,
       author: authorId,
     });
 
+    await answer.validate();
+    answer.images = await saveImages(req.files);
     await answer.save();
     await answer.populate("author", "username avatar");
     await Question.updateOne({ _id: question._id }, { $push: { answers: answer._id } }, { timestamps: false });

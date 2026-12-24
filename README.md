@@ -42,7 +42,7 @@ A modern, feature-rich Q&A forum built with Next.js, Express.js, MongoDB, and So
 ### Content Management
 
 - **Rich Text Editor**: Format questions and answers with React Quill
-- **Image Uploads**: Support for multiple images (up to 5, 10MB each)
+- **Image Uploads**: Support for multiple images (up to 5, 4MB total)
 - **Tag System**: Categorize questions with tags
 - **Search & Filter**: Advanced search with filters (Newest, Unanswered)
 - **Pagination**: Efficient content loading with pagination
@@ -107,7 +107,7 @@ A modern, feature-rich Q&A forum built with Next.js, Express.js, MongoDB, and So
 
 Before running this project, ensure you have:
 
-- **Node.js** (v20.19 or higher)
+- **Node.js** (v22 recommended)
 - **npm** or **yarn**
 - **MongoDB** (local installation or MongoDB Atlas)
 
@@ -356,9 +356,15 @@ Odoo_JBBR/
 
 ## 🚀 Deployment
 
-1. **Database:** a MongoDB Atlas cluster. Uploaded images are stored in it too.
-2. **Backend (Render):** New → Blueprint → this repo (uses `render.yaml`). Set `MONGODB_URI`, `CLIENT_URL` (the frontend URL), `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
-3. **Frontend (Vercel):** import the repo, set the root directory to `frontend`, and set `NEXT_PUBLIC_API_URL` to the Render URL. Redeploy after changing it, as it is baked in at build time.
+The whole app runs as one Vercel project; [vercel.json](vercel.json) defines `frontend` and `backend` as services on one domain.
+
+The backend runs from [backend/Dockerfile](backend/Dockerfile). No database is needed: without `MONGODB_URI` it starts an in-memory MongoDB with mock data, and logging in with a new email and password creates the account. **Everything is wiped when the server restarts**, and separate instances do not share data.
+
+1. Set `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the Vercel project.
+2. To keep data, also set `MONGODB_URI` to a real cluster that allows `0.0.0.0/0`. This turns off the sign-up-on-login shortcut.
+3. Run `vercel deploy --prod` from the repo root.
+
+Server instances do not share socket connections, so a live update can occasionally be missed; it appears on reload.
 
 With the servers running locally, `cd backend && npm run smoke` runs an end-to-end API check. It writes test data, so use a throwaway database.
 

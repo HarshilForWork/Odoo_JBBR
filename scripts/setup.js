@@ -67,7 +67,7 @@ if (fs.existsSync(backendEnvPath)) {
 
 console.log("\n✅ Setup completed successfully!");
 console.log("\n📋 Next steps:");
-console.log("1. Make sure MongoDB is running on your system");
+console.log("1. Set MONGODB_URI in backend/.env to keep data; without it a throwaway database is used");
 console.log(
   "2. Review and update the environment variables in backend/.env if needed"
 );

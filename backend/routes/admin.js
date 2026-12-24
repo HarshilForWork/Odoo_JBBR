@@ -215,6 +215,8 @@ router.put("/users/:id/ban", async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
 
+    if (isBanned) req.app.locals.io.in(`user-${id}`).disconnectSockets(true);
+
     res.json({ user });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
@@ -237,6 +239,7 @@ router.delete("/users/:id", async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
+    req.app.locals.io.in(`user-${id}`).disconnectSockets(true);
 
     // Delete all questions and answers by this user
     await deleteQuestions({ author: id });

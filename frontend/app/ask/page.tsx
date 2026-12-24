@@ -1,6 +1,6 @@
 "use client";
 
-import { API } from "@/lib/api";
+import { API, MAX_UPLOAD } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -63,12 +63,13 @@ export default function AskPage() {
         toast.error(`${file.name} is not an image file`);
         return false;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error(`${file.name} is too large (max 10MB)`);
-        return false;
-      }
       return true;
     });
+
+    if ([...images, ...validFiles].reduce((sum, f) => sum + f.size, 0) > MAX_UPLOAD) {
+      toast.error("Images must total 4MB or less");
+      return;
+    }
 
     setImages((prev) => [...prev, ...validFiles]);
 
@@ -249,7 +250,7 @@ export default function AskPage() {
             {/* Image Upload */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Add Images (max 5, 10MB each)
+                Add Images (max 5, 4MB total)
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 {imagePreview.map((preview, index) => (

@@ -1,3 +1,4 @@
+const crypto = require("crypto")
 const express = require("express")
 const jwt = require("jsonwebtoken")
 const User = require("../models/User")
@@ -10,6 +11,10 @@ router.post("/register", async (req, res) => {
     const username = String(req.body.username || "").trim()
     const email = String(req.body.email || "").trim().toLowerCase()
     const password = String(req.body.password || "")
+
+    if (/^admin/i.test(username)) {
+      return res.status(400).json({ message: "That username is reserved" })
+    }
 
     // Check if user already exists
     const existingUser = await User.findOne({ $or: [{ email }, { username }] })
@@ -58,7 +63,13 @@ router.post("/login", async (req, res) => {
     const password = String(req.body.password || "")
 
     // Find user by email or username
-    const user = email ? await User.findOne({ email }) : await User.findOne({ username })
+    let user = email ? await User.findOne({ email }) : await User.findOne({ username })
+
+    // Mock mode lets everyone in: an unknown email signs up on the spot
+    if (!user && !process.env.MONGODB_URI && /^[^\s@]+@[^\s@]+$/.test(email)) {
+      const name = email.split("@")[0].replace(/^admin.*/, "user").slice(0, 12)
+      user = await User.create({ username: `${name}-${crypto.randomBytes(3).toString("hex")}`, email, password })
+    }
 
     if (!user) {
       return res.status(400).json({ message: "Invalid credentials" })
@@ -90,6 +101,9 @@ router.post("/login", async (req, res) => {
       },
     })
   } catch (error) {
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message })
+    }
     res.status(500).json({ message: "Server error", error: error.message })
   }
 })

@@ -42,7 +42,8 @@ app.get("/uploads/:id", async (req, res, next) => {
     "Content-Type": image.type,
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "cross-origin",
-    "Cache-Control": "public, max-age=31536000, immutable",
+    // Short, so deleted images stop being served soon
+    "Cache-Control": "public, max-age=3600",
   });
   res.send(image.data);
 });
@@ -52,16 +53,6 @@ app.use("/uploads", express.static("uploads"));
 app.get("/health", (req, res) =>
   res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({ db: mongoose.connection.readyState === 1 })
 );
-
-// MongoDB Connection
-mongoose.connect(process.env.MONGODB_URI || "mongodb://localhost:27017/stackit");
-
-const db = mongoose.connection;
-db.on("error", console.error.bind(console, "connection error:"));
-db.once("open", () => {
-  console.log("Connected to MongoDB");
-  setupAdmin().catch((error) => console.error("Admin setup failed:", error.message));
-});
 
 // Socket.IO Connection
 io.on("connection", (socket) => {
@@ -74,7 +65,9 @@ io.on("connection", (socket) => {
   // The user room is chosen from the token, never from a client-supplied id
   socket.on("join-user", async (token) => {
     const user = await userFromToken(token).catch(() => null);
-    if (user && !user.isBanned) socket.join(`user-${user._id}`);
+    if (!user || user.isBanned) return;
+    for (const room of socket.rooms) if (room.startsWith("user-")) socket.leave(room);
+    socket.join(`user-${user._id}`);
   });
 
   socket.on("disconnect", () => {
@@ -93,7 +86,21 @@ app.use("/api/notifications", require("./routes/notifications"));
 app.use("/api/admin", require("./routes/admin"));
 app.use("/api/announcements", require("./routes/announcements"));
 
-const PORT = process.env.PORT || 5001;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+// Without MONGODB_URI the app runs on a throwaway in-memory database with mock data
+async function start() {
+  let uri = process.env.MONGODB_URI;
+  if (!uri) {
+    const { MongoMemoryServer } = require("mongodb-memory-server");
+    uri = (await MongoMemoryServer.create()).getUri("stackit");
+  }
+  await mongoose.connect(uri);
+  await setupAdmin();
+  if (!process.env.MONGODB_URI) await require("./utils/mock")();
+  const PORT = process.env.PORT || 5001;
+  server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
+start().catch((error) => {
+  console.error("Startup failed:", error.message);
+  process.exit(1);
 });

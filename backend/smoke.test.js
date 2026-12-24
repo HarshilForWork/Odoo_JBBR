@@ -33,6 +33,10 @@ const register = async (name) =>
   const b = await register(`b${n}`);
   const A = a.token, T2 = b.token;
 
+  // Run without MONGODB_URI: an unknown email is let in, a known one still needs its password
+  const walkIn = { email: `w${n}@test.io`, password: "secret1" };
+  assert.equal((await req("POST", "/api/auth/login", { json: walkIn })).status, 200, "walk-in");
+  assert.equal((await req("POST", "/api/auth/login", { json: { ...walkIn, password: "wrong-pass" } })).status, 400, "wrong password");
   assert.equal((await req("POST", "/api/auth/login", { json: { username: "admin", password: "admin123" } })).status, 400, "backdoor");
   assert.equal((await req("POST", "/api/auth/login", { json: { email: { $ne: null }, password: "secret1" } })).status, 400, "injection");
 
@@ -84,6 +88,8 @@ const register = async (name) =>
 
   assert.equal((await req("DELETE", `/api/questions/${q._id}`, { token: A })).status, 200);
   assert.equal((await req("GET", `/api/answers/question/${q._id}`)).body.answers.length, 0, "no orphans");
+  assert.equal((await req("GET", q.images[0])).status, 404, "image deleted with post");
+  assert.equal((await req("POST", "/api/auth/register", { json: { username: "Admin", email: `x${n}@test.io`, password: "secret1" } })).status, 400, "reserved name");
 
   const admin = (await req("POST", "/api/auth/login", { json: { email: "admin@test.io", password: "admin-pass-1" } })).body;
   assert.equal(admin.user.role, "admin", "env admin");
@@ -91,7 +97,12 @@ const register = async (name) =>
   assert.equal((await req("POST", "/api/questions", { token: T2, json: { title: "t", description: "d" } })).status, 403, "banned post");
   assert.equal((await req("POST", "/api/auth/login", { json: { email: b.user.email, password: "secret1" } })).status, 403, "banned login");
 
-  [alice, spy, feed, room].forEach((x) => x.socket.close());
+  await wait();
+  const bobSocket = await listen((s) => s.emit("join-user", T2));
+  await wait();
+  assert(bobSocket.socket.connected);
+
+  [alice, spy, feed, room, bobSocket].forEach((x) => x.socket.close());
   console.log("smoke: all checks passed");
 })().catch((error) => {
   console.error(error.message);

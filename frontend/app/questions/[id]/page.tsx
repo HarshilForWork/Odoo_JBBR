@@ -1,6 +1,6 @@
 "use client";
 
-import { API, imageUrl } from "@/lib/api";
+import { API, imageUrl, MAX_UPLOAD } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -176,12 +176,13 @@ export default function QuestionPage() {
         toast.error(`${file.name} is not an image file`);
         return false;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error(`${file.name} is too large (max 10MB)`);
-        return false;
-      }
       return true;
     });
+
+    if ([...answerImages, ...validFiles].reduce((sum, f) => sum + f.size, 0) > MAX_UPLOAD) {
+      toast.error("Images must total 4MB or less");
+      return;
+    }
 
     setAnswerImages((prev) => [...prev, ...validFiles]);
 
@@ -963,7 +964,7 @@ export default function QuestionPage() {
             {/* Image Upload */}
             <div className="mt-4">
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Add Images (max 5, 10MB each)
+                Add Images (max 5, 4MB total)
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 {answerImagePreview.map((preview, index) => (

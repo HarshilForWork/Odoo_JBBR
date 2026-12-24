@@ -148,10 +148,11 @@ router.post("/", auth, upload, async (req, res) => {
       title,
       description,
       tags: Array.isArray(tags) ? tags : tags ? JSON.parse(tags) : [],
-      images: await saveImages(req.files),
       author: req.user._id,
     });
 
+    await question.validate();
+    question.images = await saveImages(req.files);
     await question.save();
     await question.populate("author", "username avatar");
     req.app.locals.io.emit("new-question", question);
