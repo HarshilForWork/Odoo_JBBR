@@ -42,6 +42,9 @@ export default function LoginPage() {
         <h1 className="text-2xl font-bold text-primary-600 mb-6 text-center">
           Login to StackIt
         </h1>
+        <p className="text-sm text-gray-500 mb-4 text-center">
+          Demo: demo@stackit.app / demo1234, or type any new email to join.
+        </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label

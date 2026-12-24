@@ -5,6 +5,7 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 const { userFromToken } = require("./middleware/auth");
 const setupAdmin = require("./utils/admin");
+const store = require("./utils/store");
 const Image = require("./models/Image");
 const path = require("path");
 require("dotenv").config();
@@ -32,6 +33,9 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+// Shared data when Upstash Redis is connected
+if (store.enabled) app.use(["/api", "/uploads"], store.middleware);
 
 // Uploaded images
 app.get("/uploads/:id", async (req, res, next) => {
@@ -64,6 +68,7 @@ io.on("connection", (socket) => {
 
   // The user room is chosen from the token, never from a client-supplied id
   socket.on("join-user", async (token) => {
+    if (store.enabled) await store.sync().catch(() => {});
     const user = await userFromToken(token).catch(() => null);
     if (!user || user.isBanned) return;
     for (const room of socket.rooms) if (room.startsWith("user-")) socket.leave(room);
@@ -86,16 +91,20 @@ app.use("/api/notifications", require("./routes/notifications"));
 app.use("/api/admin", require("./routes/admin"));
 app.use("/api/announcements", require("./routes/announcements"));
 
-// Without MONGODB_URI the app runs on a throwaway in-memory database with mock data
+// With Upstash Redis or no MONGODB_URI, the app runs on a throwaway in-memory database with mock data
+const mock = store.enabled || !process.env.MONGODB_URI;
 async function start() {
   let uri = process.env.MONGODB_URI;
-  if (!uri) {
+  if (mock) {
     const { MongoMemoryServer } = require("mongodb-memory-server");
     uri = (await MongoMemoryServer.create()).getUri("stackit");
   }
   await mongoose.connect(uri);
-  await setupAdmin();
-  if (!process.env.MONGODB_URI) await require("./utils/mock")();
+  // Shared data is seeded by the store on the first request
+  if (!store.enabled) {
+    await setupAdmin();
+    if (mock) await require("./utils/mock")();
+  }
   const PORT = process.env.PORT || 5001;
   server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 }

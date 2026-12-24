@@ -3,23 +3,28 @@ const User = require("../models/User");
 const Question = require("../models/Question");
 const Answer = require("../models/Answer");
 
-// Demo content so a fresh in-memory database is not empty
+// Fixed ids keep demo links and the demo login working across wipes
+const id = (n) => String(n).padStart(24, "0");
+const DEMO = { username: "demo", email: "demo@stackit.app", password: "demo1234" };
+
+// Demo account and content, so a fresh database is not empty
 module.exports = async () => {
   if (await Question.exists({})) return;
-  const [maya, sam] = await Promise.all(
-    ["maya", "sam"].map((username) =>
-      User.create({ username, email: `${username}@example.com`, password: crypto.randomBytes(16).toString("hex") })
+  const random = () => crypto.randomBytes(16).toString("hex");
+  const [demo, maya, sam] = await Promise.all(
+    [DEMO, { username: "maya", email: "maya@example.com", password: random() }, { username: "sam", email: "sam@example.com", password: random() }].map(
+      (user, i) => User.create({ _id: id(i + 1), ...user })
     )
   );
   const posts = [
-    ["How do I centre a div?", "I have tried margins and floats. What is the shortest way today?", ["css"], "Use <code>display: grid; place-items: center;</code> on the parent."],
-    ["What is the difference between let and const?", "Both are block scoped, so when should I pick one?", ["javascript"], "<code>const</code> cannot be reassigned. Use it unless you need to reassign."],
-    ["Why does my useEffect run twice?", "It only happens in development.", ["react"], null],
+    [demo, "How do I centre a div?", "I have tried margins and floats. What is the shortest way today?", ["css"], "Use <code>display: grid; place-items: center;</code> on the parent."],
+    [maya, "What is the difference between let and const?", "Both are block scoped, so when should I pick one?", ["javascript"], "<code>const</code> cannot be reassigned. Use it unless you need to reassign."],
+    [maya, "Why does my useEffect run twice?", "It only happens in development.", ["react"], null],
   ];
-  for (const [title, description, tags, reply] of posts) {
-    const question = await Question.create({ title, description: `<p>${description}</p>`, tags, author: maya._id });
+  for (const [i, [author, title, description, tags, reply]] of posts.entries()) {
+    const question = await Question.create({ _id: id(11 + i), title, description: `<p>${description}</p>`, tags, author: author._id });
     if (!reply) continue;
-    const answer = await Answer.create({ content: `<p>${reply}</p>`, question: question._id, author: sam._id, isAccepted: true });
+    const answer = await Answer.create({ _id: id(21 + i), content: `<p>${reply}</p>`, question: question._id, author: sam._id, isAccepted: true });
     question.answers.push(answer._id);
     await question.save();
   }

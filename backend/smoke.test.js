@@ -55,6 +55,14 @@ const register = async (name) =>
   const q = (await req("POST", "/api/questions", { token: A, form })).body.question;
   assert.equal(q.description, '<p class="ql-align-center">hi</p>', "sanitized");
 
+  // With two instances sharing Redis, the second sees the first's post, image and login token
+  const B2 = process.env.API_URL_2;
+  if (B2) {
+    assert.equal((await fetch(`${B2}/api/questions/${q._id}`)).status, 200, "shared post");
+    assert.equal((await fetch(B2 + q.images[0])).status, 200, "shared image");
+    assert.equal((await fetch(`${B2}/api/auth/profile`, { headers: { Authorization: `Bearer ${A}` } })).status, 200, "shared login");
+  }
+
   const image = await req("GET", q.images[0]);
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");

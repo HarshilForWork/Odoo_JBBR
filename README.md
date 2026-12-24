@@ -358,10 +358,10 @@ Odoo_JBBR/
 
 The whole app runs as one Vercel project; [vercel.json](vercel.json) defines `frontend` and `backend` as services on one domain.
 
-The backend runs from [backend/Dockerfile](backend/Dockerfile). No database is needed: without `MONGODB_URI` it starts an in-memory MongoDB with mock data, and logging in with a new email and password creates the account. **Everything is wiped when the server restarts**, and separate instances do not share data.
+The backend runs from [backend/Dockerfile](backend/Dockerfile). No database is needed: without `MONGODB_URI` it starts an in-memory MongoDB with mock data, and logging in with a new email and password creates the account. Connect Upstash Redis (`vercel integration add upstash/upstash-kv`) so all instances share the data; it is wiped two hours after seeding (`DATA_TTL_SECONDS`), and the demo account `demo@stackit.app` / `demo1234` comes back with it. Without Redis, data lasts until the server restarts.
 
 1. Set `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the Vercel project.
-2. To keep data, also set `MONGODB_URI` to a real cluster that allows `0.0.0.0/0`. This turns off the sign-up-on-login shortcut.
+2. To keep data, also set `MONGODB_URI` to a real cluster that allows `0.0.0.0/0`. Without Redis, this turns off the sign-up-on-login shortcut; with Redis connected, `MONGODB_URI` is ignored.
 3. Run `vercel deploy --prod` from the repo root.
 
 Server instances do not share socket connections, so a live update can occasionally be missed; it appears on reload.
