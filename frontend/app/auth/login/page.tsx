@@ -17,8 +17,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const router = useRouter();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const login = async (identifier: string, password: string) => {
     setLoading(true);
     try {
       const field = identifier.includes("@") ? "email" : "username";
@@ -36,6 +35,11 @@ export default function LoginPage() {
     }
   };
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    login(identifier, password);
+  };
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 w-full max-w-md">
@@ -43,7 +47,7 @@ export default function LoginPage() {
           Login to StackIt
         </h1>
         <p className="text-sm text-gray-500 mb-4 text-center">
-          Demo: demo@stackit.app / demo1234, or type any new email to join.
+          Try the demo, or type any new email to join.
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -95,6 +99,15 @@ export default function LoginPage() {
           </div>
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Logging in..." : "Login"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={loading}
+            onClick={() => login("demo@stackit.app", "demo1234")}
+          >
+            Continue as demo user
           </Button>
         </form>
         <div className="text-sm text-gray-500 mt-4 text-center">
