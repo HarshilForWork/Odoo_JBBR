@@ -17,7 +17,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const router = useRouter();
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string, next = "/") => {
     setLoading(true);
     try {
       const field = identifier.includes("@") ? "email" : "username";
@@ -27,7 +27,7 @@ export default function LoginPage() {
       });
       localStorage.setItem("token", res.data.token);
       toast.success("Logged in successfully!");
-      router.push("/");
+      router.push(next);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Login failed");
     } finally {
@@ -108,6 +108,15 @@ export default function LoginPage() {
             onClick={() => login("demo@stackit.app", "demo1234")}
           >
             Continue as demo user
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={loading}
+            onClick={() => login("demo-admin@stackit.app", "demoadmin1234", "/admin")}
+          >
+            Continue as demo admin
           </Button>
         </form>
         <div className="text-sm text-gray-500 mt-4 text-center">

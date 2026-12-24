@@ -6,11 +6,14 @@ const Answer = require("../models/Answer");
 // Fixed ids keep demo links and the demo login working across wipes
 const id = (n) => String(n).padStart(24, "0");
 const DEMO = { username: "demo", email: "demo@stackit.app", password: "demo1234" };
+// Public on purpose, for the demo admin button. Never reuse the real admin's password here
+const DEMO_ADMIN = { username: "demoadmin", email: "demo-admin@stackit.app", password: "demoadmin1234", role: "admin" };
 
 // Demo account and content, so a fresh database is not empty
 module.exports = async () => {
   if (await Question.exists({})) return;
   const random = () => crypto.randomBytes(16).toString("hex");
+  await User.create({ _id: id(4), ...DEMO_ADMIN });
   const [demo, maya, sam] = await Promise.all(
     [DEMO, { username: "maya", email: "maya@example.com", password: random() }, { username: "sam", email: "sam@example.com", password: random() }].map(
       (user, i) => User.create({ _id: id(i + 1), ...user })

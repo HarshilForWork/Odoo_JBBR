@@ -13,6 +13,20 @@ const router = express.Router();
 // Apply auth and admin middleware to all routes
 router.use(auth);
 router.use(admin);
+// Anyone can be the demo admin, so it must not see (or search by) visitors' email addresses
+const isDemoAdmin = (req) => String(req.user._id) === "4".padStart(24, "0");
+router.use((req, res, next) => {
+  if (!isDemoAdmin(req)) return next();
+  const json = res.json.bind(res);
+  res.json = (body) => json(JSON.parse(JSON.stringify(body, (key, value) => (key === "email" ? "hidden" : value))));
+  next();
+});
+// The seeded demo accounts cannot be changed, or one visitor would break the demo buttons for the rest
+router.use("/users/:id", (req, res, next) =>
+  req.method !== "GET" && /^0{23}[1-4]$/.test(req.params.id)
+    ? res.status(400).json({ message: "Demo accounts cannot be changed" })
+    : next()
+);
 
 // Get comprehensive platform statistics
 router.get("/stats", async (req, res) => {
@@ -84,7 +98,7 @@ router.get("/users", async (req, res) => {
     if (search) {
       query.$or = [
         { username: { $regex: escapeRegex(search), $options: "i" } },
-        { email: { $regex: escapeRegex(search), $options: "i" } },
+        ...(isDemoAdmin(req) ? [] : [{ email: { $regex: escapeRegex(search), $options: "i" } }]),
       ];
     }
 

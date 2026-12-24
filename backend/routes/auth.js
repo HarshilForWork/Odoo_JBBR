@@ -68,8 +68,7 @@ router.post("/login", async (req, res) => {
 
     // Mock mode lets everyone in: an unknown email signs up on the spot
     if (!user && (store.enabled || !process.env.MONGODB_URI) && /^[^\s@]+@[^\s@]+$/.test(email)) {
-      const name = email.split("@")[0].replace(/^admin.*/, "user").slice(0, 12)
-      user = await User.create({ username: `${name}-${crypto.randomBytes(3).toString("hex")}`, email, password })
+      user = await User.create({ username: `user-${crypto.randomBytes(4).toString("hex")}`, email, password })
     }
 
     if (!user) {

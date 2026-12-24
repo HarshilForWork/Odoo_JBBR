@@ -105,6 +105,14 @@ const register = async (name) =>
   assert.equal((await req("POST", "/api/questions", { token: T2, json: { title: "t", description: "d" } })).status, 403, "banned post");
   assert.equal((await req("POST", "/api/auth/login", { json: { email: b.user.email, password: "secret1" } })).status, 403, "banned login");
 
+  const demoAdmin = (await req("POST", "/api/auth/login", { json: { email: "demo-admin@stackit.app", password: "demoadmin1234" } })).body;
+  assert.equal(demoAdmin.user.role, "admin", "demo admin");
+  const listed = (await req("GET", "/api/admin/users?limit=100", { token: demoAdmin.token })).body;
+  assert(!JSON.stringify(listed).includes("@"), "demo admin sees no emails");
+  assert.equal((await req("GET", `/api/admin/users?search=w${n}%40`, { token: demoAdmin.token })).body.users.length, 0, "no email search");
+  const demoId = "1".padStart(24, "0");
+  assert.equal((await req("PUT", `/api/admin/users/${demoId}/ban`, { token: demoAdmin.token, json: { isBanned: true, banReason: "x" } })).status, 400, "demo protected");
+
   await wait();
   const bobSocket = await listen((s) => s.emit("join-user", T2));
   await wait();
