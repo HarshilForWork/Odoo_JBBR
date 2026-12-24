@@ -6,10 +6,18 @@ const crypto = require("crypto");
 const mongoose = require("mongoose");
 const setupAdmin = require("./admin");
 const mock = require("./mock");
+const { upload } = require("./upload");
 
 const { KV_REST_API_URL: URL, KV_REST_API_TOKEN: TOKEN } = process.env;
 const TTL = Number(process.env.DATA_TTL_SECONDS || 2 * 60 * 60) * 1000;
-const [DATA, VERSION, LOCK, IMAGE] = ["stackit:data", "stackit:version", "stackit:lock", "stackit:img:"];
+const PREFIX = process.env.REDIS_PREFIX || "stackit"; // tests use their own, so they never touch live data
+const [DATA, VERSION, LOCK, IMAGE] = ["data", "version", "lock", "img:"].map((key) => `${PREFIX}:${key}`);
+// Writes the snapshot only if we still hold the lock and nobody else has saved since we loaded
+const COMMIT = `
+if redis.call('get',KEYS[1]) ~= ARGV[1] or (redis.call('get',KEYS[2]) or '') ~= ARGV[2] then return 0 end
+redis.call('set',KEYS[3],ARGV[3],'PXAT',ARGV[5])
+redis.call('set',KEYS[2],ARGV[4],'PXAT',ARGV[5])
+return 1`;
 const { EJSON } = mongoose.mongo.BSON;
 
 const redis = async (...command) => {
@@ -17,6 +25,7 @@ const redis = async (...command) => {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}` },
     body: JSON.stringify(command),
+    signal: AbortSignal.timeout(10000),
   });
   const { result, error } = await response.json();
   if (error) throw new Error(`Redis: ${error}`);
@@ -33,7 +42,8 @@ const imageDocs = () => mongoose.models.Image.collection;
 
 const clear = () => Promise.all([...collections(), imageDocs()].map((c) => c.deleteMany({})));
 
-async function push() {
+// owner: the lock we hold. expected: the version our changes are based on
+async function push(owner, expected) {
   const data = {};
   for (const c of collections()) data[c.collectionName] = await c.find().toArray();
 
@@ -43,16 +53,18 @@ async function push() {
     const doc = await imageDocs().findOne({ _id: new mongoose.Types.ObjectId(id) });
     await redis("SET", IMAGE + id, EJSON.stringify(doc, { relaxed: false }), "PXAT", expiresAt);
   }
-  for (const id of images) if (!current.has(id)) await redis("DEL", IMAGE + id);
-
   const next = crypto.randomUUID();
-  await redis("SET", DATA, EJSON.stringify({ expiresAt, images: [...current], data }, { relaxed: false }), "PXAT", expiresAt);
-  await redis("SET", VERSION, next, "PXAT", expiresAt);
+  const snapshot = EJSON.stringify({ expiresAt, images: [...current], data }, { relaxed: false });
+  if (!(await redis("EVAL", COMMIT, 3, LOCK, VERSION, DATA, owner, expected, snapshot, next, expiresAt))) {
+    throw new Error("Lost the lock before saving");
+  }
+  for (const id of images) if (!current.has(id)) await redis("DEL", IMAGE + id);
   images = current;
   version = next;
 }
 
 async function load(latest) {
+  version = null; // stays unset if loading fails part way, so it is retried
   const snapshot = EJSON.parse(await redis("GET", DATA), { relaxed: false });
   await clear();
   for (const c of collections()) {
@@ -72,8 +84,9 @@ async function lock() {
   const owner = crypto.randomUUID();
   for (let attempt = 0; attempt < 100; attempt++) {
     if (await redis("SET", LOCK, owner, "NX", "PX", 30000)) {
-      return () =>
+      const release = () =>
         redis("EVAL", "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0", 1, LOCK, owner);
+      return { owner, release };
     }
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -81,21 +94,22 @@ async function lock() {
 }
 
 // Brings this instance up to date, seeding the demo content if the data has expired
-async function pull(locked) {
+async function pull(held) {
   const latest = await redis("GET", VERSION);
   if (latest && latest === version) return;
   if (latest) return load(latest);
-  const release = locked ? null : await lock();
+  const mine = held ? null : await lock();
   try {
-    if (release && (await redis("GET", VERSION))) return await pull(true);
+    if (mine && (await redis("GET", VERSION))) return await pull(mine);
+    version = null;
     await clear();
     images = new Set();
     expiresAt = Date.now() + TTL;
     await setupAdmin();
     await mock();
-    await push();
+    await push((held || mine).owner, "");
   } finally {
-    await release?.();
+    await mine?.release();
   }
 }
 
@@ -117,33 +131,68 @@ const sync = async () => {
   }
 };
 
-async function middleware(req, res, next) {
+async function exclusive(req, res, next) {
   // Reading a question counts a view, so it is a write too
   const write = !["GET", "HEAD", "OPTIONS"].includes(req.method) || /^\/api\/questions\/[a-f0-9]{24}$/i.test(req.baseUrl + req.path);
   const done = await queue();
-  let release;
+  let held;
+  let timer;
+  let expired = false;
   const finish = async () => {
-    await release?.().catch(() => {});
-    release = null;
+    clearTimeout(timer);
+    await held?.release().catch(() => {});
+    held = null;
     done();
   };
   try {
-    if (write) release = await lock();
-    await pull(write);
+    if (write) held = await lock();
+    await pull(held);
   } catch (error) {
     await finish();
     return res.status(503).json({ message: error.message });
   }
-  // Save before answering, so the next request sees the change on any instance
+  // A handler that never answers must not block everyone else
+  timer = setTimeout(() => {
+    expired = true;
+    version = null;
+    finish();
+  }, 25000);
+  // Save before answering. If that fails, say so and reload, rather than report success
   const end = res.end.bind(res);
   res.end = (...args) => {
-    (write ? push() : Promise.resolve())
-      .catch((error) => console.error("Save failed:", error.message))
-      .then(finish)
-      .then(() => end(...args));
+    const save = async () => {
+      if (!write) return;
+      if (expired) throw new Error("Timed out");
+      await push(held.owner, version);
+    };
+    save()
+      .then(
+        () => args,
+        (error) => {
+          console.error("Save failed:", error.message);
+          version = null;
+          const body = JSON.stringify({ message: "Could not save, please try again" });
+          res.statusCode = 503;
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Content-Length", Buffer.byteLength(body));
+          return [body];
+        }
+      )
+      .then(async (reply) => {
+        await finish();
+        end(...reply);
+      });
     return res;
   };
   next();
+}
+
+function middleware(req, res, next) {
+  // Older files on disk stream straight from express.static; they are not in the database
+  if (req.baseUrl === "/uploads" && !/^\/[a-f0-9]{24}$/i.test(req.path)) return next();
+  // Receive the whole upload first, so a slow client never holds the lock
+  if (req.is("multipart/form-data")) return upload(req, res, () => exclusive(req, res, next));
+  return exclusive(req, res, next);
 }
 
 module.exports = { enabled: Boolean(URL && TOKEN), middleware, sync };
